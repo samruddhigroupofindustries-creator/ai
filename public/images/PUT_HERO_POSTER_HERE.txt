@@ -1,0 +1,2 @@
+Place a fallback poster image here as: hero-poster.jpg
+Shown while hero.mp4 loads / on slow connections.

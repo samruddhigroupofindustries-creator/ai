@@ -1,0 +1,2 @@
+Place your hero background video here as: hero.mp4
+Recommended: 1920x1080, under 8MB, muted-friendly (no audio needed), 10-20 second seamless loop.
