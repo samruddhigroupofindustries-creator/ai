@@ -1,13 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { collection, getDocs, limit, query } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { getAllProducts } from "@/lib/productUtils";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import AIButton from "@/components/AIButton";
 import ProductCard from "@/components/ProductCard";
-import { categories, sampleProducts } from "@/lib/sampleProducts";
 import { Truck, RotateCcw, ShieldCheck, MapPin, Sparkles, Leaf } from "lucide-react";
 
 const shopUrl = process.env.NEXT_PUBLIC_SHOP_URL || "https://getween.in";
@@ -26,7 +24,8 @@ const testimonials = [
 ];
 
 export default function Home() {
-  const [products, setProducts] = useState(sampleProducts);
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [scrollY, setScrollY] = useState(0);
   const [activeTestimonial, setActiveTestimonial] = useState(0);
   const heroRef = useRef(null);
@@ -44,19 +43,17 @@ export default function Home() {
     return () => clearInterval(timer);
   }, []);
 
-  // Pull featured products from Firestore's "products" collection.
-  // Falls back to bundled sample data if Firestore isn't configured yet.
   useEffect(() => {
     async function fetchProducts() {
+      setLoading(true);
       try {
-        const q = query(collection(db, "products"), limit(12));
-        const snap = await getDocs(q);
-        if (!snap.empty) {
-          setProducts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        }
+        const allProducts = await getAllProducts();
+        setProducts(allProducts);
       } catch (err) {
-        // Firestore not configured yet — silently keep sample data.
-        console.warn("Using sample products (Firestore not reachable):", err.message);
+        console.error("Error fetching products:", err);
+        setProducts([]);
+      } finally {
+        setLoading(false);
       }
     }
     fetchProducts();
@@ -64,13 +61,28 @@ export default function Home() {
 
   const videoOpacity = Math.max(1 - scrollY / 500, 0);
   const videoScale = Math.max(1 - scrollY / 3000, 0.85);
+  const categories = [...new Set(products.map(p => p.category))];
+
+  if (loading) {
+    return (
+      <main className="min-h-screen bg-offwhite">
+        <Navbar />
+        <div className="flex items-center justify-center h-screen pt-20">
+          <div className="text-center">
+            <div className="w-12 h-12 border-4 border-olive border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+            <p className="text-muted">Loading products...</p>
+          </div>
+        </div>
+        <Footer />
+      </main>
+    );
+  }
 
   return (
     <main className="overflow-x-hidden">
       <Navbar />
       <AIButton />
 
-      {/* HERO */}
       <section ref={heroRef} className="relative h-screen w-full overflow-hidden bg-forest">
         <video
           className="absolute inset-0 w-full h-full object-cover"
@@ -108,7 +120,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* TRUST STRIP */}
       <section className="bg-white border-b border-black/5">
         <div className="max-w-[1280px] mx-auto px-6 py-8 grid grid-cols-2 md:grid-cols-4 gap-6">
           {[
@@ -125,61 +136,70 @@ export default function Home() {
         </div>
       </section>
 
-      {/* CATEGORIES */}
-      <section className="max-w-[1280px] mx-auto px-6 py-20">
-        <div className="flex items-end justify-between mb-8">
-          <div>
-            <p className="text-olive font-heading font-semibold uppercase tracking-widest text-xs mb-2">
-              Browse
-            </p>
-            <h2 className="font-heading font-extrabold text-[32px] md:text-[44px] text-charcoal">
-              Shop by Category
-            </h2>
-          </div>
-          <a href={shopUrl} target="_blank" rel="noopener noreferrer" className="hidden md:inline-block btn-outline !py-2 !px-6 text-sm">
-            View All
-          </a>
-        </div>
+      {products.length > 0 ? (
+        <>
+          <section className="max-w-[1280px] mx-auto px-6 py-20">
+            <div className="flex items-end justify-between mb-8">
+              <div>
+                <p className="text-olive font-heading font-semibold uppercase tracking-widest text-xs mb-2">
+                  Browse
+                </p>
+                <h2 className="font-heading font-extrabold text-[32px] md:text-[44px] text-charcoal">
+                  Shop by Category
+                </h2>
+              </div>
+              <a href={shopUrl} target="_blank" rel="noopener noreferrer" className="hidden md:inline-block btn-outline !py-2 !px-6 text-sm">
+                View All
+              </a>
+            </div>
 
-        <div className="flex gap-4 overflow-x-auto pb-4 -mx-6 px-6 chat-scroll">
-          {categories.map((c) => (
-            <a
-              key={c.name}
-              href={`${shopUrl}?category=${encodeURIComponent(c.name)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="card-lift shrink-0 min-w-[180px] bg-white rounded-2xl shadow-soft px-6 py-5 text-center"
-            >
-              <p className="font-heading font-semibold text-sm text-charcoal mb-1 line-clamp-2">{c.name}</p>
-              <p className="text-olive text-xs font-medium">{c.count} items</p>
-            </a>
-          ))}
-        </div>
-      </section>
+            <div className="flex gap-4 overflow-x-auto pb-4 -mx-6 px-6 chat-scroll">
+              {categories.slice(0, 8).map((category) => (
+                <a
+                  key={category}
+                  href={`${shopUrl}?category=${encodeURIComponent(category)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="card-lift shrink-0 min-w-[180px] bg-white rounded-2xl shadow-soft px-6 py-5 text-center"
+                >
+                  <p className="font-heading font-semibold text-sm text-charcoal mb-1 line-clamp-2">{category}</p>
+                  <p className="text-olive text-xs font-medium">{products.filter(p => p.category === category).length} items</p>
+                </a>
+              ))}
+            </div>
+          </section>
 
-      {/* FEATURED PRODUCTS */}
-      <section className="bg-white py-20">
-        <div className="max-w-[1280px] mx-auto px-6">
-          <p className="text-olive font-heading font-semibold uppercase tracking-widest text-xs mb-2">
-            Best Sellers
-          </p>
-          <h2 className="font-heading font-extrabold text-[32px] md:text-[44px] text-charcoal mb-10">
-            Loved by Households Across India
-          </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-6">
-            {products.slice(0, 8).map((p) => (
-              <ProductCard key={p.id} product={p} />
-            ))}
+          <section className="bg-white py-20">
+            <div className="max-w-[1280px] mx-auto px-6">
+              <p className="text-olive font-heading font-semibold uppercase tracking-widest text-xs mb-2">
+                Best Sellers
+              </p>
+              <h2 className="font-heading font-extrabold text-[32px] md:text-[44px] text-charcoal mb-10">
+                Loved by Households Across India
+              </h2>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-6">
+                {products.slice(0, 8).map((p) => (
+                  <ProductCard key={p.id} product={p} />
+                ))}
+              </div>
+              <div className="text-center mt-12">
+                <a href={shopUrl} target="_blank" rel="noopener noreferrer" className="btn-pill">
+                  Explore Full Shop
+                </a>
+              </div>
+            </div>
+          </section>
+        </>
+      ) : (
+        <section className="py-20 text-center">
+          <div className="max-w-[600px] mx-auto px-6">
+            <p className="text-6xl mb-4">📦</p>
+            <h2 className="font-heading font-extrabold text-2xl text-charcoal mb-2">No Products Found</h2>
+            <p className="text-muted">Products will appear here once added to the database.</p>
           </div>
-          <div className="text-center mt-12">
-            <a href={shopUrl} target="_blank" rel="noopener noreferrer" className="btn-pill">
-              Explore Full Shop
-            </a>
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
-      {/* ABOUT / VISION / MISSION */}
       <section className="relative py-24 bg-offwhite overflow-hidden">
         <Leaf className="leaf-decor text-olive top-10 left-10 animate-float" size={80} />
         <Leaf className="leaf-decor text-mustard bottom-10 right-10 animate-float" size={100} />
@@ -224,7 +244,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* WHY CHOOSE US */}
       <section className="py-24 bg-forest">
         <div className="max-w-[1280px] mx-auto px-6">
           <p className="text-mustard font-heading font-semibold uppercase tracking-widest text-xs mb-2 text-center">
@@ -245,7 +264,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* TESTIMONIALS */}
       <section className="py-24 bg-white">
         <div className="max-w-[800px] mx-auto px-6 text-center">
           <p className="text-olive font-heading font-semibold uppercase tracking-widest text-xs mb-2">
@@ -285,7 +303,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* CTA BANNER */}
       <section className="py-20 bg-gradient-to-r from-forest to-olive">
         <div className="max-w-[900px] mx-auto px-6 text-center">
           <h2 className="font-heading font-extrabold text-[28px] md:text-[40px] text-white mb-4">
