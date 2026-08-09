@@ -1,225 +1,192 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import Navbar from "@/components/Navbar";
+import Footer from "@/components/Footer";
+import { Leaf, Sparkles, ShieldCheck, Truck, RotateCcw, MapPin } from "lucide-react";
 import Link from "next/link";
-import { motion, AnimatePresence } from "framer-motion";
-import { getAllProducts, getProductBySlug } from "@/lib/productUtils";
-import ProductCard from "@/components/ProductCard";
-import { sampleProducts } from "@/lib/sampleProducts";
-import { ArrowLeft, Send, Sparkles } from "lucide-react";
 
 const shopUrl = process.env.NEXT_PUBLIC_SHOP_URL || "https://getween.in";
 
-function findMatches(text, products) {
-  const q = text.toLowerCase();
-  const words = q.split(/\s+/).filter((w) => w.length > 2);
+const whyChooseUs = [
+  { icon: Truck, title: "Fast, All-India Delivery", desc: "From Shajapur to your doorstep, tracked every step of the way." },
+  { icon: ShieldCheck, title: "Honest, Fair Pricing", desc: "Premium quality without the premium markup — every single time." },
+  { icon: RotateCcw, title: "7-Day Easy Returns", desc: "Not satisfied? Return it hassle-free within a week." },
+  { icon: Sparkles, title: "Quality You Can Trust", desc: "Every batch checked for consistency before it leaves our unit." },
+];
 
-  const scored = products.map((p) => {
-    const haystack = `${p.name} ${p.category}`.toLowerCase();
-    let score = 0;
-    words.forEach((w) => {
-      if (haystack.includes(w)) score += 1;
-    });
-    return { product: p, score };
-  });
-
-  return scored
-    .filter((s) => s.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 4)
-    .map((s) => s.product);
-}
-
-function replyFor(userText, matches) {
-  if (matches.length === 0) {
-    return "Mujhe abhi is naam se koi product nahi mila. Aap try kar sakte hain: 'washing powder', 'dishwash liquid', 'black phenyl', ya 'floor cleaner'.";
-  }
-  if (matches.length === 1) {
-    return `Ji haan, yeh raha — ${matches[0].name}, ₹${matches[0].price} mein available hai. Neeche card par click karke seedha order kar sakte hain.`;
-  }
-  return `Yeh rahe aapke liye kuch options — sabse achha match sabse upar hai. Jo pasand aaye us par click karke order karein.`;
-}
-
-function AIChat() {
-  const searchParams = useSearchParams();
-  const productSlug = searchParams.get("product");
-
-  const [products, setProducts] = useState(sampleProducts);
-  const [messages, setMessages] = useState([
-    {
-      role: "assistant",
-      text: "Namaste! Main WeenAI hoon 👋 Aap mujhse Ween ke kisi bhi product ke baare mein pooch sakte hain — jaise 'washing powder dikhao' ya 'dishwash liquid ka price kya hai'.",
-      products: [],
-    },
-  ]);
-  const [input, setInput] = useState("");
-  const [thinking, setThinking] = useState(false);
-  const scrollRef = useRef(null);
+export default function AboutPage() {
+  const [scrollY, setScrollY] = useState(0);
+  const heroRef = useRef(null);
 
   useEffect(() => {
-    async function loadProducts() {
-      try {
-        const allProducts = await getAllProducts();
-        if (allProducts.length > 0) {
-          setProducts(allProducts);
-        }
-      } catch (err) {
-        console.warn("Using sample products (Firestore not reachable):", err.message);
-      }
-    }
-    loadProducts();
+    const onScroll = () => setScrollY(window.scrollY);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  useEffect(() => {
-    if (!productSlug) return;
-    async function loadSingleProduct() {
-      setThinking(true);
-      try {
-        const product = await getProductBySlug(productSlug);
-        if (product) {
-          setMessages((m) => [
-            ...m,
-            {
-              role: "assistant",
-              text: `Aapne is product ke baare mein poocha tha — yeh raha!`,
-              products: [product],
-            },
-          ]);
-        } else {
-          setMessages((m) => [
-            ...m,
-            { role: "assistant", text: "Yeh product ab available nahi hai.", products: [] },
-          ]);
-        }
-      } catch (err) {
-        console.warn("Could not load product from URL:", err.message);
-      } finally {
-        setThinking(false);
-      }
-    }
-    loadSingleProduct();
-  }, [productSlug]);
-
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, thinking]);
-
-  function handleSend(e) {
-    e.preventDefault();
-    const text = input.trim();
-    if (!text) return;
-
-    setMessages((m) => [...m, { role: "user", text, products: [] }]);
-    setInput("");
-    setThinking(true);
-
-    setTimeout(() => {
-      const matches = findMatches(text, products);
-      setMessages((m) => [
-        ...m,
-        { role: "assistant", text: replyFor(text, matches), products: matches },
-      ]);
-      setThinking(false);
-    }, 500);
-  }
+  const videoOpacity = Math.max(1 - scrollY / 500, 0);
+  const videoScale = Math.max(1 - scrollY / 3000, 0.85);
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-forest flex flex-col">
-      <div className="pointer-events-none absolute -top-40 -left-40 w-96 h-96 rounded-full bg-olive/30 blur-3xl animate-float" />
-      <div className="pointer-events-none absolute -bottom-40 -right-20 w-[28rem] h-[28rem] rounded-full bg-mustard/30 blur-3xl animate-float" />
+    <main className="overflow-x-hidden">
+      <Navbar />
 
-      <header className="relative z-10 flex items-center justify-between px-6 py-5 glass">
-        <Link href="/" className="flex items-center gap-2 text-offwhite hover:text-mustard transition-colors">
-          <ArrowLeft size={18} /> <span className="text-sm font-heading font-medium">Back</span>
-        </Link>
-        <h1 className="font-heading font-extrabold text-xl glow-text flex items-center gap-2">
-          <Sparkles size={20} className="text-mustard" /> WeenAI
-        </h1>
-        <a
-          href={shopUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-xs font-heading font-semibold text-offwhite/80 hover:text-mustard transition-colors hidden sm:block"
+      <section ref={heroRef} className="relative h-[70vh] min-h-[500px] w-full overflow-hidden bg-[#1e2b2b]">
+        <video
+          className="absolute inset-0 w-full h-full object-cover"
+          style={{ opacity: videoOpacity, transform: `scale(${videoScale})` }}
+          autoPlay
+          muted
+          loop
+          playsInline
+          poster="/images/hero-poster.jpg"
         >
-          getween.in ↗
-        </a>
-      </header>
+          <source src="/videos/hero.mp4" type="video/mp4" />
+        </video>
+        <div className="absolute inset-0 bg-gradient-to-b from-[#1e2b2b]/70 via-[#1e2b2b]/40 to-[#f9f7f4]" />
 
-      <div ref={scrollRef} className="relative z-10 flex-1 overflow-y-auto chat-scroll px-4 sm:px-8 py-8">
-        <div className="max-w-[720px] mx-auto flex flex-col gap-6">
-          <AnimatePresence initial={false}>
-            {messages.map((m, i) => (
-              <motion.div
-                key={i}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4 }}
-                className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
-              >
-                <div className={`max-w-[85%] ${m.role === "user" ? "items-end" : "items-start"} flex flex-col gap-3`}>
-                  <div
-                    className={`rounded-2xl px-5 py-3 text-sm leading-relaxed ${
-                      m.role === "user"
-                        ? "bg-mustard text-charcoal rounded-br-sm"
-                        : "glass text-offwhite rounded-bl-sm"
-                    }`}
-                  >
-                    {m.text}
-                  </div>
-                  {m.products?.length > 0 && (
-                    <div className="flex gap-4 overflow-x-auto chat-scroll pb-2 -mx-1 px-1">
-                      {m.products.map((p) => (
-                        <ProductCard key={p.id} product={p} compact />
-                      ))}
+        <div className="relative z-10 h-full max-w-[1280px] mx-auto px-6 flex flex-col items-center justify-center text-center">
+          <span className="bg-white/10 backdrop-blur-sm text-[#f9f7f4] text-xs font-heading font-semibold tracking-widest uppercase px-4 py-2 rounded-full mb-6 border border-white/10">
+            About Us
+          </span>
+          <h1 className="font-heading font-extrabold text-white leading-[1.05] text-[42px] sm:text-[56px] md:text-[72px] max-w-4xl mb-6">
+            Samruddhi Group of <span className="text-[#f5b342]" style={{ textShadow: "0 0 20px rgba(245,179,66,0.3)" }}>Industries</span>
+          </h1>
+          <p className="text-[#f9f7f4]/90 text-base md:text-lg max-w-2xl">
+            Bringing premium household products to every Indian home with trust, quality, and value.
+          </p>
+        </div>
+      </section>
+
+      <section className="relative py-24 bg-[#f9f7f4] overflow-hidden">
+        <Leaf className="absolute text-[#5a7a5a]/20 top-10 left-10" size={80} style={{ animation: "float 6s infinite alternate" }} />
+        <Leaf className="absolute text-[#f5b342]/20 bottom-10 right-10" size={100} style={{ animation: "float 6s infinite alternate 1s" }} />
+        
+        <div className="max-w-[1280px] mx-auto px-6">
+          <div className="text-center mb-16">
+            <p className="text-[#5a7a5a] font-heading font-semibold uppercase tracking-widest text-xs mb-2">
+              Our Story
+            </p>
+            <h2 className="font-heading font-extrabold text-[32px] md:text-[44px] text-[#1e1e1e] mb-4">
+              Building Trust, One Home at a Time
+            </h2>
+            <p className="text-gray-600 max-w-3xl mx-auto text-base md:text-lg leading-relaxed">
+              Samruddhi Group of Industries was founded with a simple mission: to provide high-quality 
+              household products to every Indian family at honest prices. From our manufacturing unit 
+              in Shajapur to your doorstep, we ensure premium quality without the premium markup.
+            </p>
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-16 items-center">
+            <div>
+              <div className="relative grid grid-cols-2 gap-4">
+                <img src="/images/img1.png" alt="Manufacturing" className="rounded-2xl w-full aspect-[3/4] object-cover bg-[#1e2b2b]/10" />
+                <img src="/images/img2.png" alt="Quality Check" className="rounded-2xl w-full aspect-square mt-10 object-cover bg-[#5a7a5a]/20" />
+                <img src="/images/img3.png" alt="Products" className="rounded-2xl w-full aspect-square col-span-2 object-cover bg-[#f5b342]/30" />
+              </div>
+            </div>
+            <div>
+              <h3 className="font-heading font-extrabold text-[28px] md:text-[32px] text-[#1e1e1e] mb-4">
+                Quality That Speaks for Itself
+              </h3>
+              <p className="text-gray-600 text-base leading-relaxed mb-6">
+                Every product that leaves our facility undergoes rigorous quality checks to ensure 
+                consistency and excellence. We believe in transparency, fair pricing, and genuine 
+                care for our customers.
+              </p>
+              <div className="space-y-4">
+                {whyChooseUs.map((item, i) => (
+                  <div key={i} className="flex items-start gap-3">
+                    <item.icon className="text-[#5a7a5a] shrink-0 mt-1" size={22} />
+                    <div>
+                      <h4 className="font-heading font-bold text-[#1e2b2b]">{item.title}</h4>
+                      <p className="text-sm text-gray-600">{item.desc}</p>
                     </div>
-                  )}
-                </div>
-              </motion.div>
-            ))}
-          </AnimatePresence>
-
-          {thinking && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex justify-start">
-              <div className="glass rounded-2xl px-5 py-3 flex gap-1 rounded-bl-sm">
-                {[0, 1, 2].map((d) => (
-                  <span
-                    key={d}
-                    className="w-2 h-2 rounded-full bg-mustard animate-bounce"
-                    style={{ animationDelay: `${d * 0.15}s` }}
-                  />
+                  </div>
                 ))}
               </div>
-            </motion.div>
-          )}
+            </div>
+          </div>
         </div>
-      </div>
+      </section>
 
-      <form onSubmit={handleSend} className="relative z-10 px-4 sm:px-8 py-5 glass">
-        <div className="max-w-[720px] mx-auto flex items-center gap-3">
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Type here… e.g. 'show me washing powder'"
-            className="flex-1 bg-white/90 rounded-full px-5 py-3 text-sm text-charcoal outline-none focus:ring-2 focus:ring-mustard"
-          />
-          <button
-            type="submit"
-            className="w-11 h-11 rounded-full bg-mustard flex items-center justify-center text-charcoal hover:bg-mustard-dark transition-colors shrink-0"
-            aria-label="Send message"
-          >
-            <Send size={18} />
-          </button>
+      <section className="py-24 bg-[#1e2b2b]">
+        <div className="max-w-[1280px] mx-auto px-6">
+          <p className="text-[#f5b342] font-heading font-semibold uppercase tracking-widest text-xs mb-2 text-center">
+            Our Commitment
+          </p>
+          <h2 className="font-heading font-extrabold text-[32px] md:text-[44px] text-white mb-14 text-center">
+            Mission &amp; Vision
+          </h2>
+          <div className="grid md:grid-cols-2 gap-8 max-w-4xl mx-auto">
+            <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-10 text-center border border-white/5">
+              <div className="text-5xl mb-4">🎯</div>
+              <h3 className="font-heading font-bold text-2xl text-white mb-3">Our Mission</h3>
+              <p className="text-[#f9f7f4]/80 leading-relaxed">
+                To make high-quality household products accessible to every family across India, 
+                delivering trust, value, and satisfaction with every order.
+              </p>
+            </div>
+            <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-10 text-center border border-white/5">
+              <div className="text-5xl mb-4">🌟</div>
+              <h3 className="font-heading font-bold text-2xl text-white mb-3">Our Vision</h3>
+              <p className="text-[#f9f7f4]/80 leading-relaxed">
+                To become India&apos;s most loved local household brand — built on transparency, 
+                quality, and genuine care for our customers.
+              </p>
+            </div>
+          </div>
         </div>
-      </form>
-    </div>
-  );
-}
+      </section>
 
-export default function AIPage() {
-  return (
-    <Suspense fallback={<div className="h-screen w-screen bg-forest" />}>
-      <AIChat />
-    </Suspense>
+      <section className="py-24 bg-white">
+        <div className="max-w-[900px] mx-auto px-6 text-center">
+          <p className="text-[#5a7a5a] font-heading font-semibold uppercase tracking-widest text-xs mb-2">
+            Why Choose Us
+          </p>
+          <h2 className="font-heading font-extrabold text-[32px] md:text-[44px] text-[#1e1e1e] mb-12">
+            Ween is Built Different
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {whyChooseUs.map((item, i) => (
+              <div key={i} className="bg-[#f9f7f4] rounded-2xl p-8 text-center">
+                <item.icon className="mx-auto text-[#5a7a5a] mb-4" size={32} />
+                <h4 className="font-heading font-bold text-[#1e2b2b] text-lg mb-2">{item.title}</h4>
+                <p className="text-gray-600 text-sm leading-relaxed">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="py-20 bg-gradient-to-r from-[#1e2b2b] to-[#5a7a5a]">
+        <div className="max-w-[900px] mx-auto px-6 text-center">
+          <h2 className="font-heading font-extrabold text-[28px] md:text-[40px] text-white mb-4">
+            Experience the Ween Difference
+          </h2>
+          <p className="text-[#f9f7f4]/85 mb-8">
+            Shop our range of trusted household products and see why families across India choose Ween.
+          </p>
+          <div className="flex flex-wrap justify-center gap-4">
+            <a href={shopUrl} target="_blank" rel="noopener noreferrer" className="bg-[#f5b342] text-[#1e2b2b] font-bold px-8 py-3.5 rounded-full transition hover:bg-[#e6a43a] hover:scale-105 shadow-lg inline-flex items-center gap-2">
+              Shop Now
+            </a>
+            <Link href="/" className="border-2 border-white text-white font-semibold px-7 py-3 rounded-full transition hover:bg-white hover:text-[#1e2b2b] flex items-center gap-2">
+              Back to Home
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <Footer />
+
+      <style jsx global>{`
+        @keyframes float {
+          0% { transform: translateY(0) rotate(0deg); }
+          100% { transform: translateY(-20px) rotate(6deg); }
+        }
+      `}</style>
+    </main>
   );
 }
