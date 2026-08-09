@@ -1,13 +1,13 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { getAllProducts, getProductBySlug } from "@/lib/productUtils";
 import { getAIResponse } from "@/lib/ai";
 import ProductCard from "@/components/ProductCard";
-import { ArrowLeft, Send, Sparkles, Mic, MicOff } from "lucide-react";
+import { ArrowLeft, Send, Sparkles, Mic, MicOff, StopCircle } from "lucide-react";
 
 const shopUrl = process.env.NEXT_PUBLIC_SHOP_URL || "https://getween.in";
 
@@ -27,7 +27,10 @@ function AIChat() {
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [streamingText, setStreamingText] = useState("");
   const scrollRef = useRef(null);
+  const abortControllerRef = useRef(null);
 
   useEffect(() => {
     async function loadProducts() {
@@ -66,10 +69,12 @@ function AIChat() {
   }, [productSlug, loading]);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, thinking]);
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages, thinking, streamingText]);
 
-  const toggleVoiceInput = () => {
+  const toggleVoiceInput = useCallback(() => {
     if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       const recognition = new SpeechRecognition();
@@ -91,35 +96,136 @@ function AIChat() {
       };
       recognition.start();
     } else {
-      alert('Voice input not supported');
+      alert('Voice input not supported in this browser');
     }
-  };
+  }, []);
+
+  const stopStreaming = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setIsStreaming(false);
+    setThinking(false);
+    
+    if (streamingText) {
+      setMessages(m => {
+        const lastMsg = m[m.length - 1];
+        if (lastMsg && lastMsg.streaming) {
+          const newMessages = [...m];
+          newMessages[newMessages.length - 1] = {
+            role: "assistant",
+            text: streamingText + "\n\n⏹️ *Stopped*",
+            products: [],
+          };
+          return newMessages;
+        }
+        return m;
+      });
+      setStreamingText("");
+    }
+  }, [streamingText]);
 
   async function handleSend(e) {
     e.preventDefault();
     const text = input.trim();
-    if (!text || loading || thinking) return;
+    if (!text || loading || thinking || isStreaming) return;
 
     setMessages(m => [...m, { role: "user", text, products: [] }]);
     setInput("");
     setThinking(true);
+    setIsStreaming(true);
+    setStreamingText("");
+
+    setMessages(m => [...m, { 
+      role: "assistant", 
+      text: "", 
+      products: [],
+      streaming: true 
+    }]);
+
+    abortControllerRef.current = new AbortController();
 
     try {
-      const response = await getAIResponse(text, products);
-      setMessages(m => [...m, {
-        role: "assistant",
-        text: response.text,
-        products: response.products || []
-      }]);
-    } catch (err) {
-      console.error(err);
-      setMessages(m => [...m, {
-        role: "assistant",
-        text: "❌ Something went wrong. Please try again.",
-        products: []
-      }]);
-    } finally {
+      let fullText = '';
+
+      const response = await getAIResponse(
+        text, 
+        products, 
+        (chunk) => {
+          fullText += chunk;
+          setStreamingText(fullText);
+          
+          setMessages(m => {
+            const newMessages = [...m];
+            const lastIndex = newMessages.length - 1;
+            if (newMessages[lastIndex]?.streaming) {
+              newMessages[lastIndex] = {
+                ...newMessages[lastIndex],
+                text: fullText,
+              };
+            }
+            return newMessages;
+          });
+        },
+        abortControllerRef.current.signal
+      );
+
+      setMessages(m => {
+        const newMessages = [...m];
+        const lastIndex = newMessages.length - 1;
+        if (newMessages[lastIndex]?.streaming) {
+          newMessages[lastIndex] = {
+            role: "assistant",
+            text: response.text || fullText || "Here's what I found!",
+            products: response.products || [],
+          };
+        }
+        return newMessages;
+      });
+
+      setStreamingText("");
+      setIsStreaming(false);
       setThinking(false);
+      abortControllerRef.current = null;
+
+    } catch (err) {
+      console.error('AI Error:', err);
+      
+      if (err.name === 'AbortError') {
+        if (streamingText) {
+          setMessages(m => {
+            const newMessages = [...m];
+            const lastIndex = newMessages.length - 1;
+            if (newMessages[lastIndex]?.streaming) {
+              newMessages[lastIndex] = {
+                role: "assistant",
+                text: streamingText + "\n\n⏹️ *Stopped*",
+                products: [],
+              };
+            }
+            return newMessages;
+          });
+        }
+      } else {
+        setMessages(m => {
+          const newMessages = [...m];
+          const lastIndex = newMessages.length - 1;
+          if (newMessages[lastIndex]?.streaming) {
+            newMessages[lastIndex] = {
+              role: "assistant",
+              text: "❌ Sorry, I encountered an error. Please try again.",
+              products: [],
+            };
+          }
+          return newMessages;
+        });
+      }
+      
+      setStreamingText("");
+      setIsStreaming(false);
+      setThinking(false);
+      abortControllerRef.current = null;
     }
   }
 
@@ -128,7 +234,7 @@ function AIChat() {
       <div className="h-screen w-screen bg-forest flex items-center justify-center">
         <div className="text-center">
           <div className="w-12 h-12 border-4 border-mustard border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-offwhite">Loading WeenAI...</p>
+          <p className="text-offwhite font-heading">Loading WeenAI...</p>
         </div>
       </div>
     );
@@ -136,11 +242,9 @@ function AIChat() {
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-forest flex flex-col">
-      {/* Background */}
       <div className="pointer-events-none absolute -top-40 -left-40 w-96 h-96 rounded-full bg-olive/30 blur-3xl animate-float" />
       <div className="pointer-events-none absolute -bottom-40 -right-20 w-[28rem] h-[28rem] rounded-full bg-mustard/30 blur-3xl animate-float" />
 
-      {/* Header */}
       <header className="relative z-10 flex items-center justify-between px-3 sm:px-6 py-3 sm:py-5 glass">
         <Link href="/" className="flex items-center gap-1.5 sm:gap-2 text-offwhite hover:text-mustard transition-colors">
           <ArrowLeft size={16} className="sm:w-[18px] sm:h-[18px]" /> 
@@ -150,14 +254,15 @@ function AIChat() {
           <Sparkles size={14} className="sm:w-5 sm:h-5 text-mustard" /> 
           <span className="hidden xs:inline">WeenAI</span>
           <span className="xs:hidden">AI</span>
-          <span className="text-[8px] sm:text-[10px] bg-mustard/20 text-mustard px-1.5 sm:px-2 py-0.5 rounded-full whitespace-nowrap">Smart</span>
+          <span className="text-[8px] sm:text-[10px] bg-mustard/20 text-mustard px-1.5 sm:px-2 py-0.5 rounded-full whitespace-nowrap">
+            {isStreaming ? 'Streaming...' : 'Smart'}
+          </span>
         </h1>
         <a href={shopUrl} target="_blank" rel="noopener noreferrer" className="text-[10px] sm:text-xs font-heading font-semibold text-offwhite/60 hover:text-mustard transition-colors hidden xs:block">
           getween.in ↗
         </a>
       </header>
 
-      {/* Messages */}
       <div ref={scrollRef} className="relative z-10 flex-1 overflow-y-auto chat-scroll px-3 sm:px-6 md:px-8 py-3 sm:py-8">
         <div className="max-w-3xl mx-auto flex flex-col gap-3 sm:gap-6">
           <AnimatePresence initial={false}>
@@ -174,10 +279,15 @@ function AIChat() {
                     className={`rounded-2xl px-3.5 sm:px-5 py-2 sm:py-3 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap ${
                       m.role === "user"
                         ? "bg-mustard text-charcoal rounded-br-sm"
+                        : m.streaming
+                        ? "glass text-offwhite rounded-bl-sm border border-mustard/30"
                         : "glass text-offwhite rounded-bl-sm"
                     }`}
                   >
-                    {m.text}
+                    {m.text || (m.streaming && "Thinking...")}
+                    {m.streaming && m.text && (
+                      <span className="inline-block w-1.5 h-3.5 bg-mustard animate-pulse ml-0.5 align-middle"></span>
+                    )}
                   </div>
                   {m.products?.length > 0 && (
                     <div className="flex gap-2 sm:gap-3 overflow-x-auto pb-3 chat-scroll max-w-[90vw] sm:max-w-[70vw] px-1">
@@ -193,7 +303,7 @@ function AIChat() {
             ))}
           </AnimatePresence>
 
-          {thinking && (
+          {thinking && !isStreaming && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex justify-start">
               <div className="glass rounded-2xl px-3.5 sm:px-5 py-2 sm:py-3 flex gap-1 rounded-bl-sm">
                 {[0, 1, 2].map((d) => (
@@ -209,17 +319,17 @@ function AIChat() {
         </div>
       </div>
 
-      {/* Input */}
       <form onSubmit={handleSend} className="relative z-10 px-3 sm:px-6 md:px-8 py-2.5 sm:py-5 glass">
         <div className="max-w-3xl mx-auto flex items-center gap-1.5 sm:gap-3">
           <button
             type="button"
             onClick={toggleVoiceInput}
+            disabled={isStreaming}
             className={`p-2 sm:p-3 rounded-full flex-shrink-0 transition-colors ${
               isListening 
                 ? 'bg-red-500 text-white animate-pulse' 
                 : 'glass text-offwhite hover:bg-white/20'
-            }`}
+            } ${isStreaming ? 'opacity-50 cursor-not-allowed' : ''}`}
             aria-label="Voice input"
           >
             {isListening ? <MicOff size={14} className="sm:w-5 sm:h-5" /> : <Mic size={14} className="sm:w-5 sm:h-5" />}
@@ -228,19 +338,30 @@ function AIChat() {
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={isListening ? "🎤 Listening..." : "Type your message..."}
+            placeholder={isListening ? "🎤 Listening..." : isStreaming ? "⏳ AI is responding..." : "Type your message..."}
             className="flex-1 bg-white/90 rounded-full px-3.5 sm:px-5 py-2 sm:py-3 text-xs sm:text-sm text-charcoal outline-none focus:ring-2 focus:ring-mustard min-w-[60px]"
-            disabled={loading || thinking || isListening}
+            disabled={loading || thinking || isListening || isStreaming}
           />
           
-          <button
-            type="submit"
-            className="p-2 sm:p-3 rounded-full bg-mustard flex items-center justify-center text-charcoal hover:bg-mustard-dark transition-colors shrink-0 disabled:opacity-50"
-            aria-label="Send message"
-            disabled={loading || thinking || !input.trim()}
-          >
-            <Send size={14} className="sm:w-5 sm:h-5" />
-          </button>
+          {isStreaming ? (
+            <button
+              type="button"
+              onClick={stopStreaming}
+              className="p-2 sm:p-3 rounded-full bg-red-500/80 hover:bg-red-500 flex items-center justify-center text-white transition-colors shrink-0"
+              aria-label="Stop streaming"
+            >
+              <StopCircle size={14} className="sm:w-5 sm:h-5" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className="p-2 sm:p-3 rounded-full bg-mustard flex items-center justify-center text-charcoal hover:bg-mustard-dark transition-colors shrink-0 disabled:opacity-50"
+              aria-label="Send message"
+              disabled={loading || thinking || !input.trim() || isStreaming}
+            >
+              <Send size={14} className="sm:w-5 sm:h-5" />
+            </button>
+          )}
         </div>
       </form>
     </div>
@@ -249,7 +370,14 @@ function AIChat() {
 
 export default function AIPage() {
   return (
-    <Suspense fallback={<div className="h-screen w-screen bg-forest flex items-center justify-center"><p className="text-offwhite">Loading...</p></div>}>
+    <Suspense fallback={
+      <div className="h-screen w-screen bg-forest flex items-center justify-center">
+        <div className="text-center">
+          <div className="w-12 h-12 border-4 border-mustard border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <p className="text-offwhite font-heading">Loading...</p>
+        </div>
+      </div>
+    }>
       <AIChat />
     </Suspense>
   );
