@@ -1,0 +1,29 @@
+# Allow all robots to crawl
+User-agent: *
+Allow: /
+
+# Sitemap location
+Sitemap: https://ai.getween.in/sitemap.xml
+
+# Block admin and internal paths
+User-agent: *
+Disallow: /api/
+Disallow: /_next/
+Disallow: /admin/
+Disallow: /dashboard/
+Disallow: /login/
+Disallow: /signup/
+Disallow: /auth/
+
+# Slow down crawling for better performance
+User-agent: *
+Crawl-delay: 2
+
+# Specify preferred host
+Host: https://ai.getween.in
+
+# For Googlebot specifically
+User-agent: Googlebot
+Crawl-delay: 1
+Disallow: /api/
+Disallow: /_next/
